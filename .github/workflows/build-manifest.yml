@@ -1,0 +1,53 @@
+name: Build Manifest
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan images and write manifest.json
+        run: |
+          python3 << 'PYEOF'
+          import os, json
+
+          EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp"}
+          SKIP_DIRS = {".git", ".github"}
+
+          items = []
+          for root, dirs, files in os.walk("."):
+              dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+              for f in sorted(files):
+                  ext = os.path.splitext(f)[1].lower()
+                  if ext not in EXTS:
+                      continue
+                  rel = os.path.relpath(os.path.join(root, f), ".").replace("\\", "/")
+                  items.append({"file": rel, "name": os.path.splitext(f)[0]})
+
+          items.sort(key=lambda x: x["file"])
+
+          with open("manifest.json", "w", encoding="utf-8") as fp:
+              json.dump(items, fp, ensure_ascii=False, indent=2)
+
+          print(f"found {len(items)} images")
+          PYEOF
+
+      - name: Commit manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          if git diff --staged --quiet; then
+            echo "no change"
+          else
+            git commit -m "chore: update manifest"
+            git push
+          fi
